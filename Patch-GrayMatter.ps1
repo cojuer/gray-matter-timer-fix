@@ -3,14 +3,15 @@
 param(
     [switch]$Timer,
     [switch]$Inventory,
+    [switch]$Journal,
     [switch]$SkipShaCheck
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-if (!$Timer -and !$Inventory) {
-    throw 'Select -Timer, -Inventory, or both.'
+if (!$Timer -and !$Inventory -and !$Journal) {
+    throw 'Select at least one fix with -Timer, -Inventory, or -Journal.'
 }
 
 function Set-GrayMatterTimerFix([byte[]]$Image) {
@@ -86,6 +87,107 @@ function Set-GrayMatterInventoryFix([byte[]]$Image) {
     return @{ Changed = $true; Message = 'Applied the automatic inventory cutoff.' }
 }
 
+function ConvertFrom-HexBytes([string]$Hex) {
+    foreach ($pair in ($Hex.Trim() -split '\s+')) {
+        [Convert]::ToByte($pair, 16)
+    }
+}
+
+function Set-GrayMatterJournalFix([byte[]]$Image) {
+    $offset = 0x2A2A00
+    $textSizeOffset = 0x218
+    $helperOffset = 0x341F20
+
+    # Diary text helper at 0x006A3600. Its only caller draws text onto a diary page.
+    $stock = [byte[]](ConvertFrom-HexBytes @'
+55 8B EC 83 EC 14 89 4D F0 8B 45 10 50 8B 4D F0
+81 C1 B4 0B 00 00 E8 15 D4 D7 FF 89 45 FC 6A 00
+51 8B CC 89 65 F8 8B 55 18 52 E8 21 E0 D7 FF
+8B 45 14 50 51 D9 EE D9 1C 24 83 EC 14 8B CC 89
+65 F4 8B 55 0C 52 E8 76 04 D7 FF 89 45 EC 6A 00
+8B 45 08 50 8B 4D F0 81 C1 CC 0B 00 00 E8 CF E4
+FB FF 50 8B 4D FC E8 E6 E2 FE FF 8B E5 5D C2 14 00
+'@)
+
+    # Build the same draw arguments with fewer stack temporaries. Save the global
+    # text scale at 0x007FA064, use 1.0 for the texture draw, then restore it.
+    $replacement = [byte[]](ConvertFrom-HexBytes @'
+55 8B EC 53 56 8B D9 FF 75 10 8D 8B B4 0B 00 00
+E8 1B D4 D7 FF 8B F0 FF 35 64 A0 7F 00 6A 00 51
+8B CC FF 75 18 E8 26 E0 D7 FF FF 75 14 6A 00 83
+EC 14 8B CC FF 75 0C E8 84 04 D7 FF 6A 00 FF 75
+08 8D 8B CC 0B 00 00 E8 E4 E4 FB FF 50 8B CE C7
+05 64 A0 7F 00 00 00 80 3F E8 F2 E2 FE FF 8F 05
+64 A0 7F 00 5E 5B 5D C2 14 00 CC CC CC CC CC CC
+'@)
+
+    # Pagination measures the two dialogue blocks and the divider with the same
+    # global font scale. Route those three calls through a diary-only wrapper
+    # that measures at 1.0 and then restores the screen font scale.
+    $measurementCalls = @(
+        @{ Offset = 0x2A6F41; Stock = 'E8-0A-97-FE-FF'; Patched = 'E8 DA AF 09 00' }
+        @{ Offset = 0x2A7079; Stock = 'E8-D2-95-FE-FF'; Patched = 'E8 A2 AE 09 00' }
+        @{ Offset = 0x2A74A4; Stock = 'E8-A7-91-FE-FF'; Patched = 'E8 77 AA 09 00' }
+    )
+    $measureHelper = [byte[]](ConvertFrom-HexBytes @'
+55 8B EC FF 35 64 A0 7F 00 FF 75 14 FF 75 10 FF
+75 0C FF 75 08 C7 05 64 A0 7F 00 00 00 80 3F E8
+0C E7 F4 FF 8F 05 64 A0 7F 00 5D C2 10 00
+'@)
+    $stockTextSize = 0x341B1D
+    # Extend .text into its existing zero-filled file padding to include the helper.
+    # The next section starts at the same address and SizeOfImage stays valid.
+    $patchedTextSize = $helperOffset - 0x400 + $measureHelper.Length
+
+    if ($replacement.Length -ne $stock.Length -or $Image.Length -lt ($helperOffset + $measureHelper.Length) -or
+        [BitConverter]::ToUInt32($Image, 0x14C) -ne 0x00400000 -or
+        [BitConverter]::ToString($Image, 0x210, 8) -ne '2E-74-65-78-74-00-00-00' -or
+        [BitConverter]::ToUInt32($Image, 0x21C) -ne 0x1000 -or
+        [BitConverter]::ToUInt32($Image, 0x220) -ne 0x341C00 -or
+        [BitConverter]::ToUInt32($Image, 0x224) -ne 0x400 -or
+        [BitConverter]::ToUInt32($Image, 0x244) -ne 0x343000 -or
+        [BitConverter]::ToString($Image, 0x1D80, 14) -ne '55-8B-EC-D9-45-08-D9-1D-64-A0-7F-00-5D-C3' -or
+        [BitConverter]::ToString($Image, 0x2A2C22, 5) -ne 'E8-D9-FD-FF-FF') {
+        throw 'Unsupported Game.exe. The Steam build header or journal code signature did not match.'
+    }
+
+    $current = [BitConverter]::ToString($Image, $offset, $stock.Length)
+    $drawPatched = $current -eq [BitConverter]::ToString($replacement)
+    if (!$drawPatched -and $current -ne [BitConverter]::ToString($stock)) {
+        throw 'Unsupported Game.exe. The original journal text helper did not match.'
+    }
+
+    $textSize = [BitConverter]::ToUInt32($Image, $textSizeOffset)
+    $helperBytes = [BitConverter]::ToString($Image, $helperOffset, $measureHelper.Length)
+    $measurementPatched = $textSize -eq $patchedTextSize
+    if ($measurementPatched) {
+        if ($helperBytes -ne [BitConverter]::ToString($measureHelper)) {
+            throw 'Unsupported Game.exe. The journal measurement helper did not match.'
+        }
+    } elseif ($textSize -ne $stockTextSize -or $helperBytes -ne [BitConverter]::ToString([byte[]]::new($measureHelper.Length))) {
+        throw 'Unsupported Game.exe. The expected executable padding for the measurement helper is unavailable.'
+    }
+
+    foreach ($call in $measurementCalls) {
+        $expectedCall = if ($measurementPatched) { $call.Patched.Replace(' ', '-') } else { $call.Stock }
+        if ([BitConverter]::ToString($Image, $call.Offset, 5) -ne $expectedCall) {
+            throw ('Unsupported Game.exe. The journal measurement call at 0x{0:X} did not match.' -f $call.Offset)
+        }
+    }
+    if ($drawPatched -and $measurementPatched) {
+        return @{ Changed = $false; Message = 'Journal text scaling and layout fix already applied.' }
+    }
+
+    [Array]::Copy($replacement, 0, $Image, $offset, $replacement.Length)
+    [Array]::Copy($measureHelper, 0, $Image, $helperOffset, $measureHelper.Length)
+    [Array]::Copy([BitConverter]::GetBytes([uint32]$patchedTextSize), 0, $Image, $textSizeOffset, 4)
+    foreach ($call in $measurementCalls) {
+        $instruction = [byte[]](ConvertFrom-HexBytes $call.Patched)
+        [Array]::Copy($instruction, 0, $Image, $call.Offset, $instruction.Length)
+    }
+    return @{ Changed = $true; Message = 'Applied the journal text scaling and layout fix.' }
+}
+
 function Get-GrayMatterImageHash([byte[]]$Image) {
     $stream = [IO.MemoryStream]::new($Image, $false)
     try {
@@ -147,6 +249,7 @@ try {
     $results = @(
         if ($Timer) { Set-GrayMatterTimerFix $patched }
         if ($Inventory) { Set-GrayMatterInventoryFix $patched }
+        if ($Journal) { Set-GrayMatterJournalFix $patched }
     )
     if (!($results.Changed -contains $true)) {
         $results.Message | Write-Output

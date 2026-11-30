@@ -1,11 +1,12 @@
 # Gray Matter fixes
 
-PowerShell patcher for the Steam release of Gray Matter. Provides multiple fixes: FPS fix and inventory fix. You can apply either fix on its own or apply both together.
+PowerShell patcher for the Steam release of Gray Matter. It includes fixes for the timer, inventory, and journal.
 
 ## Contents
 
 - [Timer fix](#timer-fix)
 - [Inventory fix](#inventory-fix)
+- [Journal fix](#journal-fix)
 
 ## Download and run
 
@@ -14,13 +15,13 @@ Close the game and save [Patch-GrayMatter.ps1](Patch-GrayMatter.ps1) beside `Gam
 | Apply | Launcher |
 | --- | --- |
 | Timer fix | [Patch-GrayMatter.cmd](Patch-GrayMatter.cmd) |
-| Inventory fix | [Patch-GrayMatterInventory.cmd](Patch-GrayMatterInventory.cmd) |
-| Both fixes | [Patch-GrayMatterAll.cmd](Patch-GrayMatterAll.cmd) |
+| Resolution fixes (inventory and journal) | [Patch-GrayMatterResolution.cmd](Patch-GrayMatterResolution.cmd) |
+| All fixes | [Patch-GrayMatterAll.cmd](Patch-GrayMatterAll.cmd) |
 
-You can also run the script directly in PowerShell with `-Timer`, `-Inventory`, or both. For a compatible modified build, add `-SkipShaCheck` to any launcher or to the PowerShell command. The selected patches still check their expected instruction bytes.
+Run the script directly in PowerShell to select any combination of `-Timer`, `-Inventory`, and `-Journal`. For a compatible modified build, add `-SkipShaCheck` to any launcher or to the PowerShell command. The selected patches still check their expected instruction bytes.
 
 ```powershell
-.\Patch-GrayMatter.ps1 -Timer -Inventory
+.\Patch-GrayMatter.ps1 -Timer -Inventory -Journal
 ```
 
 ## Timer fix
@@ -112,7 +113,7 @@ The inventory bar closes when the cursor reaches a fixed distance of 200 pixels 
 
 ### Apply the inventory fix
 
-Double-click [Patch-GrayMatterInventory.cmd](Patch-GrayMatterInventory.cmd) or run `.\Patch-GrayMatter.ps1 -Inventory`, then launch the game through Steam.
+Double-click [Patch-GrayMatterResolution.cmd](Patch-GrayMatterResolution.cmd) to apply the inventory and journal fixes together. For the inventory fix on its own, run `.\Patch-GrayMatter.ps1 -Inventory`. Then launch the game through Steam.
 
 The script backs up the original as `Game.exe.backup` beside `Game.exe` and replaces `Game.exe` with the patched version. If Steam restores original executable, you can run the patcher again.
 
@@ -125,6 +126,18 @@ To undo changes, manually replace patched binary with version from backup.
 | `0x28E269–0x28E28A` | 34 | Calculates the hide threshold as `viewportTop + round(200 × viewportHeight / 720)` |
 
 The patch rewrites the existing instruction block in place and recalculates the PE checksum.
+
+## Journal fix
+
+At higher resolutions, Sam's diary uses the screen font scale when it measures and draws handwriting onto a fixed-size page texture. This makes text overflow and pushes entries and dividers out of place. The fix uses the original `1.0` font scale for both operations, then restores the screen font scale.
+
+### Apply the journal fix
+
+Double-click [Patch-GrayMatterResolution.cmd](Patch-GrayMatterResolution.cmd) to apply both resolution fixes. For the journal fix on its own, run `.\Patch-GrayMatter.ps1 -Journal`.
+
+### What the journal patch changes
+
+The patch rewrites the diary text-drawing helper and redirects three measurement calls to a helper in the executable's existing code-section padding. The patcher updates the code section's declared size and recalculates the PE checksum.
 
 ### Troubleshooting
 

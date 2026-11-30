@@ -94,19 +94,13 @@ int     3                           ; padding
 
 ## Inventory fix
 
-The inventory bar closes when the cursor reaches a fixed distance of 200 pixels below the viewport's top. At higher resolutions, the bar grows while that distance stays fixed. The inventory fix scales the cutoff to 300 px at 1080p or 600 px at 2160p.
+The inventory bar closes when the cursor reaches a fixed distance of 200 pixels below the viewport's top. At higher resolutions, the bar grows while that distance stays fixed. With this fix, the game calculates the proper cutoff in runtime.
 
 ### Apply the inventory fix
 
 1. Copy the launcher, patch script, and shared script next to `Game.exe`. [Patch-GrayMatterInventory.cmd](Patch-GrayMatterInventory.cmd), [Patch-GrayMatterInventory.ps1](Patch-GrayMatterInventory.ps1), [GrayMatterPatch.Common.ps1](GrayMatterPatch.Common.ps1).
 2. Double-click `Patch-GrayMatterInventory.cmd`. The window stays open so you can read the result.
 3. Launch the game through Steam.
-
-The patcher reads the height saved by `config.exe` in `Documents\GrayMatter\Profile.dat`. Rerun it after changing the game resolution, or specify the height from the game folder.
-
-```powershell
-.\Patch-GrayMatterInventory.cmd -VerticalResolution 2160
-```
 
 The script backs up the original as `Game.exe.backup` beside `Game.exe` and replaces `Game.exe` with the patched version. If Steam restores original executable, you can run the patcher again.
 
@@ -116,7 +110,9 @@ To undo changes, manually replace patched binary with version from backup.
 
 | File offset | Bytes changed | Purpose |
 | --- | ---: | --- |
-| `0x28E278–0x28E27B` | 4 | Inventory cutoff operand, in pixels below the viewport's top |
+| `0x28E269–0x28E28A` | 34 | Calculates the hide threshold as `viewportTop + round(200 × viewportHeight / 720)` |
+
+The patch rewrites the existing instruction block in place and recalculates the PE checksum.
 
 ### Troubleshooting
 

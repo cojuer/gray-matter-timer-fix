@@ -1,37 +1,15 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param()
+param(
+    [switch]$SkipShaCheck
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'GrayMatterPatch.Common.ps1')
 
-$originalHash = '58B5BB424E471D7341E5724CDAF1E3BD1A6C2109CEF224B4C4C8518F9B8AC25D'
-$patchedHash = 'E4FFE77929B19A3EFA3C5173F83DA3969C2EC158DD5658721B40B9C98D0BF540'
-
-$gamePath = Join-Path $PSScriptRoot 'Game.exe'
-if (!(Test-Path -LiteralPath $gamePath -PathType Leaf)) {
-    throw 'Place Patch-GrayMatter.ps1 in the folder containing Game.exe.'
-}
-
-# Hash the same bytes that will be patched.
-$originalBytes = [System.IO.File]::ReadAllBytes($gamePath)
-$inputStream = [System.IO.MemoryStream]::new($originalBytes, $false)
-try {
-    $inputHash = (Get-FileHash -InputStream $inputStream -Algorithm SHA256).Hash
-} finally {
-    $inputStream.Dispose()
-}
-
-if ($inputHash -eq $patchedHash) {
-    Write-Output "Already patched: $gamePath"
-    return
-}
-if ($inputHash -ne $originalHash) {
-    throw "Unsupported Game.exe. SHA-256: $inputHash"
-}
-
-# This replaces the 58 bytes after the first QueryPerformanceCounter call.
-# See README.md for the original and patched instruction sequences.
+$offset = 0x1A6B63
+$stockInstructions = '8D-4D-F8-51-FF-15-9C-31-74-00-DF-6D-F0-8B-55-EC-DF-6A-18-DE-F9-DC-0D-A8-B7-7B-00-D9-7D-EA-0F-B7-45-EA-0D-00-0C-00-00-89-45-E4-D9-6D-E4-DF-7D-DC-D9-6D-EA-8B-45-DC-8B-E5-5D-C3'
 $timerPatch = [byte[]](
     0xD9, 0x7D, 0xEA, 0x66, 0x8B, 0x45, 0xEA, 0x80, 0xE4, 0xF3,
     0x80, 0xCC, 0x03, 0x66, 0x89, 0x45, 0xE4, 0xD9, 0x6D, 0xE4,
@@ -40,43 +18,22 @@ $timerPatch = [byte[]](
     0x0C, 0xD9, 0x6D, 0xE4, 0xDF, 0x7D, 0xDC, 0xD9, 0x6D, 0xEA,
     0x8B, 0x45, 0xDC, 0x8B, 0xE5, 0x5D, 0xC3, 0xCC
 )
-$bytes = [byte[]]$originalBytes.Clone()
-[Array]::Copy($timerPatch, 0, $bytes, 0x1A6B63, $timerPatch.Length)
 
-# Set the known PE checksum for this exact patched build (0x004191DC).
-$bytes[0x170] = 0xDC
-$bytes[0x171] = 0x91
+Invoke-GrayMatterPatch -GameDirectory $PSScriptRoot -SkipShaCheck:$SkipShaCheck -Patch {
+    param([byte[]]$Image)
 
-$backupPath = Join-Path $PSScriptRoot 'Game.exe.backup'
-$tempPath = Join-Path $PSScriptRoot ('.gray-matter-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-$stream = [System.IO.File]::Open($tempPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)
-try {
-    try {
-        $stream.Write($bytes, 0, $bytes.Length)
-    } finally {
-        $stream.Dispose()
+    if ($Image.Length -lt ($offset + $timerPatch.Length)) {
+        throw 'Unsupported Game.exe. The timer instruction block is missing.'
     }
 
-    $outputHash = (Get-FileHash -LiteralPath $tempPath -Algorithm SHA256).Hash
-    if ($outputHash -ne $patchedHash) {
-        throw "New executable failed SHA-256 verification. Expected $patchedHash, got $outputHash."
+    $currentInstructions = [BitConverter]::ToString($Image, $offset, $timerPatch.Length)
+    if ($currentInstructions -eq [BitConverter]::ToString($timerPatch)) {
+        return @{ Changed = $false; Message = 'Timer fix already applied.' }
+    }
+    if ($currentInstructions -ne $stockInstructions) {
+        throw 'Unsupported Game.exe. The timer instructions match neither the stock nor the patched block.'
     }
 
-    [System.IO.File]::WriteAllBytes($backupPath, $originalBytes)
-    if ((Get-FileHash -LiteralPath $gamePath -Algorithm SHA256).Hash -ne $originalHash) {
-        throw "The executable changed while the patcher was running: '$gamePath'."
-    }
-
-    try {
-        # Replace from the same directory.
-        [System.IO.File]::Replace($tempPath, $gamePath, [NullString]::Value)
-    } catch [System.IO.IOException] {
-        throw "Could not replace '$gamePath'. Close Gray Matter and wait for any Steam update or verification to finish before retrying. $($_.Exception.Message)"
-    }
-} finally {
-    [System.IO.File]::Delete($tempPath)
+    [Array]::Copy($timerPatch, 0, $Image, $offset, $timerPatch.Length)
+    return @{ Changed = $true; Message = 'Applied the timer fix.' }
 }
-
-Write-Output "Patched: $gamePath"
-Write-Output "Original backup: $backupPath"
-Write-Output "SHA-256: $patchedHash"

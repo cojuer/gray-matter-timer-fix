@@ -1,11 +1,27 @@
 # Gray Matter fixes
 
-Two independent PowerShell patchers for the Steam release of Gray Matter. You can apply both in either order.
+PowerShell patcher for the Steam release of Gray Matter. Provides multiple fixes: FPS fix and inventory fix. You can apply either fix on its own or apply both together.
 
 ## Contents
 
 - [Timer fix](#timer-fix)
 - [Inventory fix](#inventory-fix)
+
+## Download and run
+
+Close the game and save [Patch-GrayMatter.ps1](Patch-GrayMatter.ps1) beside `Game.exe`. Save the launcher you want in the same folder and double-click it.
+
+| Apply | Launcher |
+| --- | --- |
+| Timer fix | [Patch-GrayMatter.cmd](Patch-GrayMatter.cmd) |
+| Inventory fix | [Patch-GrayMatterInventory.cmd](Patch-GrayMatterInventory.cmd) |
+| Both fixes | [Patch-GrayMatterAll.cmd](Patch-GrayMatterAll.cmd) |
+
+You can also run the script directly in PowerShell with `-Timer`, `-Inventory`, or both. For a compatible modified build, add `-SkipShaCheck` to any launcher or to the PowerShell command. The selected patches still check their expected instruction bytes.
+
+```powershell
+.\Patch-GrayMatter.ps1 -Timer -Inventory
+```
 
 ## Timer fix
 
@@ -13,9 +29,7 @@ The timer fix addresses low FPS after long Windows uptimes.
 
 ### Apply the timer fix
 
-1. Copy the launcher, patch script, and shared script next to `Game.exe`. [Patch-GrayMatter.cmd](Patch-GrayMatter.cmd), [Patch-GrayMatter.ps1](Patch-GrayMatter.ps1), [GrayMatterPatch.Common.ps1](GrayMatterPatch.Common.ps1).
-2. Double-click `Patch-GrayMatter.cmd`. The window stays open so you can read the result.
-3. Launch the game through Steam.
+Double-click [Patch-GrayMatter.cmd](Patch-GrayMatter.cmd) or run `.\Patch-GrayMatter.ps1 -Timer`, then launch the game through Steam.
 
 The script backs up the original as `Game.exe.backup` beside `Game.exe` and replaces `Game.exe` with the patched version. If Steam restores original executable, you can run the patcher again.
 
@@ -98,9 +112,7 @@ The inventory bar closes when the cursor reaches a fixed distance of 200 pixels 
 
 ### Apply the inventory fix
 
-1. Copy the launcher, patch script, and shared script next to `Game.exe`. [Patch-GrayMatterInventory.cmd](Patch-GrayMatterInventory.cmd), [Patch-GrayMatterInventory.ps1](Patch-GrayMatterInventory.ps1), [GrayMatterPatch.Common.ps1](GrayMatterPatch.Common.ps1).
-2. Double-click `Patch-GrayMatterInventory.cmd`. The window stays open so you can read the result.
-3. Launch the game through Steam.
+Double-click [Patch-GrayMatterInventory.cmd](Patch-GrayMatterInventory.cmd) or run `.\Patch-GrayMatter.ps1 -Inventory`, then launch the game through Steam.
 
 The script backs up the original as `Game.exe.backup` beside `Game.exe` and replaces `Game.exe` with the patched version. If Steam restores original executable, you can run the patcher again.
 
@@ -116,9 +128,8 @@ The patch rewrites the existing instruction block in place and recalculates the 
 
 ### Troubleshooting
 
-If PowerShell says the downloaded scripts are unsigned, review them and remove their download markers from the game folder. Run the command for the patcher you use, then run its launcher again. [Microsoft's Unblock-File documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/unblock-file?view=powershell-5.1)
+If PowerShell says the downloaded script is unsigned, review it and remove its download marker from the game folder. Then run the launcher again. [Microsoft's Unblock-File documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/unblock-file?view=powershell-5.1)
 
 ```powershell
-Unblock-File -LiteralPath .\Patch-GrayMatter.ps1, .\GrayMatterPatch.Common.ps1
-Unblock-File -LiteralPath .\Patch-GrayMatterInventory.ps1, .\GrayMatterPatch.Common.ps1
+Unblock-File -LiteralPath .\Patch-GrayMatter.ps1
 ```
